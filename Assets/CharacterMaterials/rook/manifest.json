@@ -1,0 +1,74 @@
+{
+  "materials": [
+    {
+      "source": "Human.body",
+      "albedo": "0-albedo.png",
+      "normal": "0-normal.png",
+      "cutout": true,
+      "doubleSided": true,
+      "roughness": 0.69,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "source": "Human.low-poly",
+      "albedo": "1-albedo.png",
+      "normal": "",
+      "cutout": true,
+      "doubleSided": true,
+      "roughness": 0.699999988079071,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "source": "Human.male_casualsuit03",
+      "albedo": "2-albedo.png",
+      "normal": "2-normal.png",
+      "cutout": true,
+      "doubleSided": true,
+      "roughness": 0.8039000034332275,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "source": "Human.shoes01",
+      "albedo": "3-albedo.png",
+      "normal": "3-normal.png",
+      "cutout": true,
+      "doubleSided": true,
+      "roughness": 0.6000000238418579,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "source": "Human.short03",
+      "albedo": "4-albedo.png",
+      "normal": "",
+      "cutout": true,
+      "doubleSided": true,
+      "roughness": 0.699999988079071,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

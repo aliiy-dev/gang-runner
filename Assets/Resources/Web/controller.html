@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1430">
+<title>Gang Runner controller</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1430; color: #fff; overscroll-behavior: none;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; touch-action: none; }
+  #app { position: fixed; inset: 0; display: grid; grid-template-rows: auto auto 1fr auto; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #121c46; }
+  #badge { min-width: 58px; height: 46px; border-radius: 12px; display: grid; place-items: center;
+    font-weight: 800; font-size: 22px; background: #555; color: #0d1430; }
+  #status { flex: 1; font-weight: 800; font-size: 20px; line-height: 1.15; }
+  #status small { display: block; font-weight: 500; font-size: 14px; color: #c4deff; }
+  #stats { text-align: right; font-weight: 800; font-size: 16px; line-height: 1.3; white-space: nowrap; }
+  #cash { color: #8aec78; }
+  #boostBar { height: 8px; background: #1c2a5e; }
+  #boostFill { height: 100%; width: 0; background: linear-gradient(90deg, #ffcc26, #ff6a28); transition: width .2s; }
+  /* The whole middle of the screen is the swipe area, like Subway Surfers. */
+  #swipe { position: relative; margin: 12px; border-radius: 26px; touch-action: none;
+    background: radial-gradient(ellipse at center, #1d3478 0%, #14245a 60%, #101b44 100%); border: 3px dashed #2f5fd0;
+    display: grid; place-items: center; overflow: hidden; }
+  #hint { text-align: center; color: #9fc0ff; font-weight: 700; font-size: 18px; line-height: 1.5; pointer-events: none; }
+  #hint b { color: #fff; font-size: 22px; }
+  #arrow { position: absolute; left: 50%; top: 50%; font-size: 130px; font-weight: 900; color: #ffcc26;
+    transform: translate(-50%, -50%) scale(.6); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; }
+  #arrow.show { opacity: 1; transform: translate(-50%, -50%) scale(1); transition: none; }
+  #trail { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #ffcc26; opacity: 0;
+    transform: translate(-50%, -50%); pointer-events: none; }
+  footer { padding: 0 12px 14px; }
+  #btnBike { width: 100%; min-height: 64px; border: none; border-radius: 20px; font-size: 26px; font-weight: 900; color: #0d1430;
+    background: linear-gradient(180deg, #ff8be0, #ec3ac4); box-shadow: 0 6px 0 #8f1f74; touch-action: none; }
+  #btnBike:active { transform: translateY(4px); box-shadow: 0 2px 0 #8f1f74; }
+  #btnBike:disabled { filter: grayscale(1) brightness(.55); }
+  #overlay { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 24px;
+    background: rgba(13,20,48,.93); font-size: 26px; font-weight: 800; }
+  #overlay.show { display: grid; }
+  #overlay small { display: block; margin-top: 10px; font-weight: 500; font-size: 17px; color: #c4deff; }
+  #overlay big { display: block; font-size: 90px; color: #ffcc26; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div id="badge">P?</div>
+    <div id="status">Connecting...<small>Gang Runner</small></div>
+    <div id="stats"><div id="cash"></div><div id="left"></div></div>
+  </header>
+  <div id="boostBar"><div id="boostFill"></div></div>
+  <div id="swipe">
+    <div id="hint"><b>SWIPE ANYWHERE</b><br>&#8592; &#8594; change lane<br>&#8593; jump &nbsp;&nbsp; &#8595; slide<br>double-tap = bike</div>
+    <div id="arrow"></div>
+    <div id="trail"></div>
+  </div>
+  <footer><button id="btnBike">BIKE</button></footer>
+</div>
+<div id="overlay"><div id="overlayText"></div></div>
+<script>
+(function () {
+  var colors = ["#eb4040", "#3484ff", "#34c759", "#ffcc26"];
+  var token = null;
+  try { token = localStorage.getItem("gangRunnerToken"); } catch (e) {}
+  if (!token) {
+    token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    try { localStorage.setItem("gangRunnerToken", token); } catch (e) {}
+  }
+  var slot = -1, failures = 0;
+  var badge = document.getElementById("badge"), statusEl = document.getElementById("status");
+  var cashEl = document.getElementById("cash"), leftEl = document.getElementById("left");
+  var boostFill = document.getElementById("boostFill"), bike = document.getElementById("btnBike");
+  var overlay = document.getElementById("overlay"), overlayText = document.getElementById("overlayText");
+  var area = document.getElementById("swipe"), arrow = document.getElementById("arrow"), trail = document.getElementById("trail");
+  var symbols = { left: "◀", right: "▶", up: "▲", down: "▼", bike: "BIKE" };
+  function ord(n) { return n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : n + "th"; }
+
+  function show(html) {
+    if (!html) { overlay.className = ""; return; }
+    overlayText.innerHTML = html;
+    overlay.className = "show";
+  }
+
+  var flashTimer = 0;
+  function flash(action) {
+    arrow.textContent = symbols[action] || "";
+    arrow.className = "show";
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(function () { arrow.className = ""; }, 140);
+  }
+
+  function send(action) {
+    if (slot < 0) return;
+    flash(action);
+    if (navigator.vibrate) navigator.vibrate(15);
+    fetch("/input?t=" + encodeURIComponent(token) + "&a=" + action, { method: "POST", cache: "no-store", keepalive: true })
+      .catch(function () {});
+  }
+
+  // Swipe like Subway Surfers: the move fires as soon as the finger has travelled far enough (no need to lift),
+  // one move per swipe. A short tap without movement counts towards a double tap (bike).
+  var start = null, fired = false, lastTap = 0;
+  function threshold() { return Math.max(24, Math.min(window.innerWidth, window.innerHeight) * 0.06); }
+  area.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    try { area.setPointerCapture(e.pointerId); } catch (err) {}
+    start = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+    fired = false;
+    var box = area.getBoundingClientRect();
+    trail.style.left = (e.clientX - box.left) + "px";
+    trail.style.top = (e.clientY - box.top) + "px";
+    trail.style.opacity = "0.8";
+  });
+  area.addEventListener("pointermove", function (e) {
+    if (!start || e.pointerId !== start.id) return;
+    var box = area.getBoundingClientRect();
+    trail.style.left = (e.clientX - box.left) + "px";
+    trail.style.top = (e.clientY - box.top) + "px";
+    if (fired) return;
+    var dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < threshold()) return;
+    fired = true;
+    send(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy < 0 ? "up" : "down"));
+  });
+  function end(e) {
+    if (!start || e.pointerId !== start.id) return;
+    var dx = e.clientX - start.x, dy = e.clientY - start.y;
+    var tap = !fired && Math.max(Math.abs(dx), Math.abs(dy)) < threshold() && performance.now() - start.t < 300;
+    start = null;
+    trail.style.opacity = "0";
+    if (!tap || e.type === "pointercancel") return;
+    var now = performance.now();
+    if (now - lastTap < 350) { lastTap = 0; if (!bike.disabled) send("bike"); }
+    else lastTap = now;
+  }
+  area.addEventListener("pointerup", end);
+  area.addEventListener("pointercancel", end);
+  bike.addEventListener("pointerdown", function (e) { e.preventDefault(); if (!bike.disabled) send("bike"); });
+  // Keyboard too, for testing in a desktop browser.
+  document.addEventListener("keydown", function (e) {
+    var map = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", " ": "bike" };
+    if (map[e.key] && !e.repeat) send(map[e.key]);
+  });
+  document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  document.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
+
+  function join() {
+    fetch("/join?t=" + encodeURIComponent(token), { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        slot = data.slot;
+        if (slot < 0) { show("The race is full or already running<small>Up to 4 players. Wait for the next race.</small>"); setTimeout(join, 3000); return; }
+        badge.textContent = "P" + (slot + 1);
+        badge.style.background = colors[slot];
+        show("");
+        poll();
+      })
+      .catch(function () { show("Can't reach the game<small>Check that the phone is on the same Wi-Fi as the computer.</small>"); setTimeout(join, 2000); });
+  }
+
+  function poll() {
+    fetch("/state?t=" + encodeURIComponent(token), { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (s) {
+        failures = 0;
+        if (s.slot < 0) { slot = -1; join(); return; }
+        var phase = s.phase || "lobby", head = "", sub = "";
+        if (phase === "lobby") { head = "You're in!"; sub = "Wait for START on the computer"; }
+        else if (phase === "countdown") { head = "Get ready"; sub = "Race to the finish line"; }
+        else if (phase === "run") { head = ord(s.place) + " of " + s.players; sub = s.boost >= 30 ? "BOOST! Keep it clean" : "No crashes = more speed"; }
+        else if (phase === "down") { head = "Crashed!"; sub = "Back up in " + s.down + " s"; }
+        else if (phase === "finished") { head = "Finished " + ord(s.place); sub = "Wait for the others"; }
+        else if (phase === "over") { head = "Race over"; sub = "Results on the computer"; }
+        statusEl.innerHTML = head + "<small>" + sub + "</small>";
+        cashEl.textContent = s.cash !== undefined ? "$ " + s.cash : "";
+        leftEl.textContent = s.left !== undefined && phase !== "lobby" ? s.left + " m to go" : "";
+        boostFill.style.width = Math.max(0, Math.min(100, (s.boost || 0) / 35 * 100)) + "%";
+        bike.disabled = s.bike === false;
+        if (phase === "countdown") show("<big>" + (s.count || "") + "</big>Get ready!");
+        else if (phase === "down") show("CRASHED<big>" + s.down + "</big><small>You are sitting out. Back on your feet soon.</small>");
+        else if (phase === "finished") show("FINISHED<big>" + ord(s.place) + "</big><small>Waiting for the others</small>");
+        else if (phase === "over") show("RACE OVER<big>" + ord(s.place) + "</big><small>Results are on the computer screen</small>");
+        else show("");
+        setTimeout(poll, 300);
+      })
+      .catch(function () {
+        if (++failures > 3) show("Disconnected<small>Reconnecting...</small>");
+        setTimeout(poll, 1000);
+      });
+  }
+  join();
+})();
+</script>
+</body>
+</html>
